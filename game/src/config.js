@@ -13,32 +13,32 @@ export const TURN_SPEED = 26;
 export const SETTLE_TOLERANCE = 0.055;
 
 /** How many petals the ring carries. */
-export const PETAL_COUNT = 8;
+export const PETAL_COUNT = 12;
 
-/** The session's length in seconds: the dimming and the quieting run across it. */
+/** Seconds from the first turn to the last petal's settling, at the default pace. */
 export const SESSION_SECONDS = 150;
 
-/** The breathing cue's length in seconds: four slow breaths in and out. */
-export const BREATH_SECONDS = 24;
-
-/** The light's brightness at the session's start and end, 0 to 1. */
-export const LIGHT_START = 1;
+/** Light and volume at the session's start and end; both fall smoothly between. */
+export const LIGHT_START = 1.0;
 export const LIGHT_END = 0.22;
-
-/** The sound's volume at the session's start and end, 0 to 1. */
 export const VOLUME_START = 0.5;
 export const VOLUME_END = 0.06;
 
+/** The closing breathing cue's length, in seconds: four slow breaths. */
+export const BREATH_SECONDS = 24;
+
+/** Colours: a calm low-contrast palette that stays readable as it darkens. */
 export const PALETTE = {
   backdrop: '#10131a',
-  sky: '#1b2130',
-  ring: '#3b4a63',
-  notch: '#5d7196',
-  petal: '#8fb3d9',
-  petalSettled: '#c9dcef',
-  glow: '#e8d9b0',
-  text: '#eef1f5',
-  muted: '#8b93a3',
+  field: '#1b2130',
+  ring: '#3c4a63',
+  petal: '#8fa3c8',
+  petalSettled: '#c9b8a8',
+  notch: '#2a3346',
+  text: '#aeb9cc',
+  textDim: '#6d7890',
+  breath: '#9fb2d6',
 };
 
-export const FONT = 'system-ui, -apple-system, "Segoe UI", sans-serif';
+/** Canvas font stack; no web font is loaded, so the app stays offline. */
+export const FONT = '16px system-ui, sans-serif';

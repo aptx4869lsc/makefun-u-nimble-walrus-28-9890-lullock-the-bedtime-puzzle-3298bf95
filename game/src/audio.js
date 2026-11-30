@@ -10,79 +10,66 @@ export function createAudio() {
 
   function ensure() {
     if (context) return;
-    const Ctx = window.AudioContext || window.webkitAudioContext;
-    if (!Ctx) return;
-    context = new Ctx();
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    context = new AudioCtx();
     master = context.createGain();
-    master.gain.value = 0;
+    master.gain.value = 0.0001;
     master.connect(context.destination);
   }
 
-  /** Start the pad: two detuned sine tones a fifth apart, very quiet. */
   function startPad() {
     ensure();
     if (!context || pad) return;
-    pad = context.createGain();
-    pad.gain.value = 0.5;
-    pad.connect(master);
-    for (const freq of [196, 293.66]) {
-      const osc = context.createOscillator();
-      osc.type = 'sine';
-      osc.frequency.value = freq;
-      const gain = context.createGain();
-      gain.gain.value = 0.5;
-      osc.connect(gain);
-      gain.connect(pad);
-      osc.start();
-    }
+    const osc = context.createOscillator();
+    const gain = context.createGain();
+    osc.type = 'sine';
+    osc.frequency.value = 110;
+    gain.gain.value = 0.08;
+    osc.connect(gain);
+    gain.connect(master);
+    osc.start();
+    pad = { osc, gain };
   }
 
-  /** Start the breath tone: one sine that the cue's envelope shapes. */
+  function setVolume(value) {
+    if (!master) return;
+    master.gain.setTargetAtTime(Math.max(0.0001, value), context.currentTime, 1.2);
+  }
+
   function startBreath() {
     ensure();
     if (!context || breath) return;
-    breath = context.createGain();
-    breath.gain.value = 0;
-    breath.connect(master);
     const osc = context.createOscillator();
-    osc.type = 'sine';
-    osc.frequency.value = 174.61;
     const gain = context.createGain();
-    gain.gain.value = 0.6;
+    osc.type = 'sine';
+    osc.frequency.value = 220;
+    gain.gain.value = 0.0001;
     osc.connect(gain);
-    gain.connect(breath);
+    gain.connect(master);
     osc.start();
+    breath = { osc, gain };
   }
 
-  return {
-    /** Open the audio context and start the pad; call from a user gesture. */
-    begin() {
-      ensure();
-      if (context && context.state === 'suspended') context.resume();
-      startPad();
-    },
-    /** Set the master volume, 0 to 1. */
-    setVolume(value) {
-      if (master) master.gain.value = value;
-    },
-    /** Shape the breath tone for the cue: `phase` is 0 to 1 across the cue. */
-    setBreath(phase) {
-      ensure();
-      startBreath();
-      if (!breath) return;
-      const wave = 0.5 - 0.5 * Math.cos(phase * Math.PI * 2);
-      breath.gain.value = wave * 0.5;
-    },
-    /** Silence everything and close the context. */
-    stop() {
-      if (!context) return;
-      for (const node of [pad, breath]) {
-        if (node) node.disconnect();
+  function updateBreath(phase) {
+    if (!breath) return;
+    const wave = Math.sin(phase * Math.PI * 2);
+    breath.gain.gain.setTargetAtTime(0.02 + 0.02 * wave, context.currentTime, 0.4);
+    breath.osc.frequency.setTargetAtTime(196 + 24 * wave, context.currentTime, 0.4);
+  }
+
+  function stop() {
+    for (const node of [pad, breath]) {
+      if (!node) continue;
+      try {
+        node.osc.stop();
+      } catch (err) {
+        void err;
       }
-      pad = null;
-      breath = null;
-      context.close();
-      context = null;
-    },
-  };
+    }
+    pad = null;
+    breath = null;
+  }
+
+  return { startPad, setVolume, startBreath, updateBreath, stop };
 }
