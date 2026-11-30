@@ -1,39 +1,20 @@
 // Drawing only: the world's state and the current screen in, pixels out. The 1280x720 playfield
 // is scaled to fit the window and centred, the margin filled with the backdrop colour. Flat
-// rectangles and circles, canvas text for the HUD and the panels. Text that holds a number is
-// rebuilt only when the number changes, so a frame allocates nothing.
-import { FIELD, FONT, LIVES, PALETTE } from './config.js';
-import { KIND_COIN } from './world.js';
+// shapes and canvas text. The scene dims as the session goes: the light falls from LIGHT_START to
+// LIGHT_END, and the closing cue draws a slow expanding ring the player breathes with.
+import { FIELD, FONT, LIGHT_END, LIGHT_START, PALETTE } from './config.js';
 
 export const SCREEN_TITLE = 'title';
 export const SCREEN_PLAY = 'play';
 export const SCREEN_PAUSED = 'paused';
-export const SCREEN_OVER = 'over';
+export const SCREEN_CLOSED = 'closed';
 
-/** The panel's width; its height grows with its lines: room for the title, the lines and the prompt. */
-const PANEL = { width: 600, top: 134, line: 34, bottom: 70 };
-const LIFE_SIZE = 20;
-const LIFE_GAP = 8;
-
-function cachedLabel(prefix) {
-  let value = -1;
-  let text = '';
-  return function label(next) {
-    if (next !== value) {
-      value = next;
-      text = prefix + next;
-    }
-    return text;
-  };
-}
+const RING_RADIUS = 220;
+const PETAL_SIZE = 26;
 
 export function createRenderer(canvas) {
   const context = canvas.getContext('2d');
   const view = { scale: 1, x: 0, y: 0 };
-  const scoreLabel = cachedLabel('Score ');
-  const levelLabel = cachedLabel('Level ');
-  const finalLabel = cachedLabel('Score ');
-  const bestLabel = cachedLabel('Best ');
 
   function resize() {
     const ratio = window.devicePixelRatio || 1;
@@ -55,83 +36,70 @@ export function createRenderer(canvas) {
     context.fillText(value, x, y);
   }
 
-  function drawField(state) {
-    context.fillStyle = PALETTE.sky;
-    context.fillRect(0, 0, FIELD.width, FIELD.height);
-    context.fillStyle = PALETTE.ground;
-    context.fillRect(0, FIELD.groundY, FIELD.width, FIELD.height - FIELD.groundY);
+  /** Blend a colour toward the backdrop by `dim`, 0 (full light) to 1 (fully dimmed). */
+  function dim(color, dim) {
+    const parts = color.match(/\w\w/g).map((part) => parseInt(part, 16));
+    const backdrop = [0x10, 0x13, 0x1a];
+    const mixed = parts.map((part, index) => Math.round(part * (1 - dim) + backdrop[index] * dim));
+    return `rgb(${mixed.join(',')})`;
+  }
 
-    const items = state.items;
-    for (let index = 0; index < items.length; index += 1) {
-      const item = items[index];
-      if (!item.active) continue;
-      if (item.kind === KIND_COIN) {
-        context.fillStyle = PALETTE.coin;
-        context.beginPath();
-        context.arc(item.x + item.width / 2, item.y + item.height / 2, item.width / 2, 0, Math.PI * 2);
-        context.fill();
-      } else {
-        context.fillStyle = PALETTE.block;
-        context.fillRect(item.x, item.y, item.width, item.height);
-      }
-    }
+  function drawRing(state, dimAmount) {
+    const centreX = FIELD.width / 2;
+    const centreY = FIELD.height / 2;
+    context.strokeStyle = dim(PALETTE.ring, dimAmount);
+    context.lineWidth = 4;
+    context.beginPath();
+    context.arc(centreX, centreY, RING_RADIUS, 0, Math.PI * 2);
+    context.stroke();
 
-    const player = state.player;
-    // Blink while invulnerable after a hit: hidden on every other tenth of a second.
-    if (player.invulnerable === 0 || Math.floor(player.invulnerable * 10) % 2 === 1) {
-      context.fillStyle = PALETTE.player;
-      context.fillRect(player.x, player.y, player.width, player.height);
+    for (const petal of state.petals) {
+      const angle = petal.angle + state.rotation;
+      const x = centreX + Math.cos(angle) * RING_RADIUS;
+      const y = centreY + Math.sin(angle) * RING_RADIUS;
+      context.fillStyle = petal.settled ? dim(PALETTE.petalSettled, dimAmount) : dim(PALETTE.petal, dimAmount);
+      context.beginPath();
+      context.arc(x, y, PETAL_SIZE, 0, Math.PI * 2);
+      context.fill();
     }
   }
 
-  function drawHud(state) {
+  function drawCue(state) {
+    const centreX = FIELD.width / 2;
+    const centreY = FIELD.height / 2;
+    const radius = RING_RADIUS + 40 + state.breathPhase * 120;
+    context.strokeStyle = PALETTE.glow;
+    context.globalAlpha = 0.6 * (1 - state.breathPhase);
+    context.lineWidth = 3;
+    context.beginPath();
+    context.arc(centreX, centreY, radius, 0, Math.PI * 2);
+    context.stroke();
+    context.globalAlpha = 1;
+  }
+
+  function drawHud(state, dimAmount) {
     context.textBaseline = 'top';
-    text(scoreLabel(state.score), 24, 20, 28, PALETTE.text, 'left');
-    text(levelLabel(state.level), FIELD.width / 2, 20, 28, PALETTE.text, 'center');
-    const firstLife = FIELD.width - 24 - LIVES * (LIFE_SIZE + LIFE_GAP) + LIFE_GAP;
-    text('Lives', firstLife - 12, 20, 28, PALETTE.text, 'right');
-    for (let life = 0; life < LIVES; life += 1) {
-      context.fillStyle = life < state.lives ? PALETTE.player : PALETTE.ground;
-      context.fillRect(firstLife + life * (LIFE_SIZE + LIFE_GAP), 24, LIFE_SIZE, LIFE_SIZE);
-    }
+    text(`${state.settledCount} / ${state.petals.length}`, 24, 20, 28, dim(PALETTE.text, dimAmount), 'left');
   }
-
-  function drawPanel(title, lines, prompt) {
-    const height = PANEL.top + lines.length * PANEL.line + PANEL.bottom;
-    const x = (FIELD.width - PANEL.width) / 2;
-    const y = (FIELD.height - height) / 2;
-    context.fillStyle = PALETTE.panel;
-    context.fillRect(x, y, PANEL.width, height);
-    context.textBaseline = 'alphabetic';
-    text(title, FIELD.width / 2, y + 78, 48, PALETTE.text, 'center');
-    for (let index = 0; index < lines.length; index += 1) {
-      text(lines[index], FIELD.width / 2, y + PANEL.top + index * PANEL.line, 22, PALETTE.muted, 'center');
-    }
-    text(prompt, FIELD.width / 2, y + height - 40, 24, PALETTE.coin, 'center');
-  }
-
-  const TITLE_LINES = ['Dodge the red blocks. Catch the gold coins.', 'Move with ← → or A D.  Pause with P.', ''];
-  const PAUSED_LINES = ['The blocks will wait for you.'];
-  const OVER_LINES = ['', ''];
 
   /** Paint one frame: the field, then the HUD or a panel for the screen the game is on. */
-  function draw(state, screen, best) {
+  function draw(state, screen, dimAmount) {
     context.setTransform(1, 0, 0, 1, 0, 0);
     context.fillStyle = PALETTE.backdrop;
     context.fillRect(0, 0, canvas.width, canvas.height);
     context.setTransform(view.scale, 0, 0, view.scale, view.x, view.y);
-    drawField(state);
+    drawRing(state, dimAmount);
+    if (screen === SCREEN_CLOSED) drawCue(state);
     if (screen === SCREEN_TITLE) {
-      TITLE_LINES[2] = bestLabel(best);
-      drawPanel('Block Dodger', TITLE_LINES, 'Press Space or click to start');
+      text('Lullock', FIELD.width / 2, 120, 56, PALETTE.text, 'center');
+      text('Turn the ring until every petal settles.', FIELD.width / 2, 170, 24, PALETTE.muted, 'center');
+      text('Press Space or click to begin', FIELD.width / 2, FIELD.height - 80, 24, PALETTE.glow, 'center');
       return;
     }
-    drawHud(state);
-    if (screen === SCREEN_PAUSED) drawPanel('Paused', PAUSED_LINES, 'Press P to resume');
-    else if (screen === SCREEN_OVER) {
-      OVER_LINES[0] = finalLabel(state.score);
-      OVER_LINES[1] = bestLabel(best);
-      drawPanel('Game over', OVER_LINES, 'Press Space or click to play again');
+    drawHud(state, dimAmount);
+    if (screen === SCREEN_PAUSED) {
+      text('Paused', FIELD.width / 2, FIELD.height / 2, 48, PALETTE.text, 'center');
+      text('Press P to resume', FIELD.width / 2, FIELD.height / 2 + 50, 24, PALETTE.muted, 'center');
     }
   }
 
