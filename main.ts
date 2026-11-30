@@ -10,16 +10,37 @@ const here = fileURLToPath(new URL('.', import.meta.url));
 const outDir = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
 
 // 先把 game/ 与 screenshots/ 整体复制过去，再写 dossier.json。
-mkdirSync(outDir, { recursive: true });
-cpSync(join(here, 'game'), join(outDir, 'game'), { recursive: true });
-cpSync(join(here, 'screenshots'), join(outDir, 'screenshots'), { recursive: true });
+const gameDir = resolve(here, 'game');
+const shotsDir = resolve(here, 'screenshots');
 
-writeFileSync(
-  join(outDir, 'dossier.json'),
-  buildDossier(outDir, {
-    text_max_bytes: 163840,
-    screenshots: { max: 4, max_bytes: 262144 },
-    game_max_files: 993,
-    game_max_bytes: 50331648,
-  }),
-);
+mkdirSync(outDir, { recursive: true });
+cpSync(gameDir, join(outDir, 'game'), { recursive: true });
+if (existsSync(shotsDir)) {
+  cpSync(shotsDir, join(outDir, 'screenshots'), { recursive: true });
+}
+
+const dossier = buildDossier(outDir, {
+  text_max_bytes: 163840,
+  screenshots: { max: 4, max_bytes: 262144 },
+  game_max_files: 993,
+  game_max_bytes: 50331648,
+});
+
+writeFileSync(join(outDir, 'dossier.json'), dossier);
+
+// 输出目录的字节数，方便本地核对上限。
+let total = 0;
+for (const name of ['game', 'screenshots']) {
+  const dir = join(outDir, name);
+  if (!existsSync(dir)) continue;
+  const walk = (d: string) => {
+    for (const entry of readdirSync(d)) {
+      const p = join(d, entry);
+      const st = statSync(p);
+      if (st.isDirectory()) walk(p);
+      else total += st.size;
+    }
+  };
+  walk(dir);
+}
+console.log(`dossier written: ${join(outDir, 'dossier.json')} (${Buffer.byteLength(dossier)} bytes); game+screenshots ${total} bytes`);

@@ -10,37 +10,31 @@ import { fileURLToPath } from 'node:url';
 const root = resolve(fileURLToPath(new URL('./game', import.meta.url)));
 const args = process.argv.slice(2);
 const portIndex = args.indexOf('--port');
-const port = portIndex >= 0 ? Number(args[portIndex + 1]) : 8080;
+const port = Number(portIndex >= 0 ? args[portIndex + 1] : 8080);
 
 const types = {
-  '.html': 'text/html',
-  '.js': 'text/javascript',
-  '.mjs': 'text/javascript',
-  '.css': 'text/css',
-  '.json': 'application/json',
-  '.png': 'image/png',
-  '.jpg': 'image/jpeg',
-  '.jpeg': 'image/jpeg',
-  '.svg': 'image/svg+xml',
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
 };
 
-const server = createServer((request, response) => {
-  const path = normalize(decodeURIComponent(new URL(request.url, 'http://localhost').pathname));
-  const filePath = resolve(root, '.' + path);
+createServer((req, res) => {
+  const urlPath = decodeURIComponent((req.url ?? '/').split('?')[0]);
+  const filePath = normalize(join(root, urlPath));
   if (!filePath.startsWith(root + sep) && filePath !== root) {
-    response.writeHead(403).end();
+    res.writeHead(403).end('forbidden');
     return;
   }
   try {
-    const stats = statSync(filePath);
-    if (!stats.isFile()) throw new Error('not a file');
-    response.writeHead(200, { 'content-type': types[extname(filePath)] || 'application/octet-stream' });
-    createReadStream(filePath).pipe(response);
+    const st = statSync(filePath);
+    if (!st.isFile()) throw new Error('not a file');
+    res.writeHead(200, { 'content-type': types[extname(filePath)] ?? 'application/octet-stream' });
+    createReadStream(filePath).pipe(res);
   } catch {
-    response.writeHead(404).end();
+    res.writeHead(404).end('not found');
   }
-});
-
-server.listen(port, () => {
-  console.log('Lullock served at http://localhost:' + port);
+}).listen(port, () => {
+  console.log(`Lullock served at http://localhost:${port}`);
 });

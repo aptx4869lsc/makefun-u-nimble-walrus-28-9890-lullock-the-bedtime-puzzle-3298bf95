@@ -10,38 +10,26 @@ const PLAY_SECONDS = 90;
 const END_SECONDS = 150;
 
 /** Turn the ring toward the nearest unsettled petal, so the autopilot settles them one by one. */
-function autopilotDirection(world) {
-  let best = 0;
-  let bestDistance = Infinity;
-  for (let index = 0; index < 12; index += 1) {
-    const petal = world.state.petals[index];
+function autopilot(world) {
+  let best = null;
+  let bestDelta = Infinity;
+  for (const petal of world.petals) {
     if (petal.settled) continue;
-    const distance = Math.abs(petal.offset);
-    if (distance < bestDistance) {
-      bestDistance = distance;
-      best = petal.offset > 0 ? -1 : 1;
+    let delta = petal.notch - (petal.angle + world.ringAngle);
+    delta = Math.atan2(Math.sin(delta), Math.cos(delta));
+    if (Math.abs(delta) < bestDelta) {
+      bestDelta = Math.abs(delta);
+      best = Math.sign(delta);
     }
   }
-  return best;
+  return best ?? 0;
 }
 
-/**
- * Stage one screenshot scene.
- * @param {string} which 'start', 'play' or 'end'
- * @param {number} seed the world's seed
- * @returns {{screen: string, world: object, light: number}}
- */
-export function stageShot(which, seed) {
-  const random = createRandom(seed);
-  const world = createWorld(random);
-  const seconds = which === 'start' ? START_SECONDS : which === 'play' ? PLAY_SECONDS : END_SECONDS;
-  for (let step = 0; step < seconds / STEP; step += 1) {
-    world.step(autopilotDirection(world));
+export function stageShot(world, name) {
+  const steps = name === 'start' ? START_SECONDS / STEP : name === 'play' ? PLAY_SECONDS / STEP : END_SECONDS / STEP;
+  for (let i = 0; i < steps; i += 1) {
+    stepWorld(world, STEP, autopilot(world));
   }
-  const light = which === 'start' ? 1 : which === 'play' ? 0.55 : 0.22;
-  const screen = which === 'start' ? SCREEN_TITLE : which === 'play' ? SCREEN_PLAY : SCREEN_CLOSED;
-  return { screen, world, light };
+  if (name === 'end') stepCue(world, CUE_SECONDS);
+  return name === 'start' ? SCREEN_TITLE : SCREEN_PLAY;
 }
-
-import { createRandom } from './random.js';
-import { createWorld } from './world.js';

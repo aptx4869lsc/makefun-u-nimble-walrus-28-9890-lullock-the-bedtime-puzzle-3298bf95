@@ -11,67 +11,53 @@ export function createWorld(random) {
   const petals = [];
   for (let index = 0; index < PETAL_COUNT; index += 1) {
     petals.push({
-      angle: index * (Math.PI * 2 / PETAL_COUNT),
-      // Each petal starts a little way from its notch, so the player must turn it home.
-      offset: (random() - 0.5) * 0.9,
+      angle: (index / PETAL_COUNT) * Math.PI * 2,
+      notch: (index / PETAL_COUNT) * Math.PI * 2 + random() * 0.5,
       settled: false,
     });
   }
 
-  const state = {
-    /** The ring's rotation in radians. */
-    rotation: 0,
-    /** Seconds since the session began. */
-    elapsed: 0,
-    /** How many petals have settled. */
+  const world = {
+    petals,
+    ringAngle: 0,
+    turn: 0,
+    time: 0,
     settledCount: 0,
-    /** The closing cue's progress, 0 before it starts, 1 after it ends. */
-    cue: 0,
-    /** True once every petal has settled and the cue has run. */
+    cueTime: 0,
     closed: false,
   };
 
-  /**
-   * Advance one fixed step.
-   * @param {number} direction -1, 0 or 1: the player's held steering direction.
-   * @returns {number} bit flags: EVENT_SETTLED when a petal settles, EVENT_CLOSED when the
-   * session closes.
-   */
-  function step(direction) {
-    if (state.closed) return 0;
-    state.rotation += direction * TURN_SPEED * Math.PI / 180 * (1 / 60);
-    state.elapsed += 1 / 60;
+  return world;
+}
 
-    let flags = 0;
-    for (let index = 0; index < PETAL_COUNT; index += 1) {
-      const petal = petals[index];
-      if (petal.settled) continue;
-      // A petal eases toward its notch as the session goes, so the puzzle settles itself
-      // slowly even without input: the player's turn only hastens it.
-      const ease = 0.0009;
-      petal.offset += (0 - petal.offset) * ease;
-      if (Math.abs(petal.offset) < SETTLE_TOLERANCE) {
-        petal.settled = true;
-        petal.offset = 0;
-        state.settledCount += 1;
-        flags |= EVENT_SETTLED;
-      }
-    }
+export function stepWorld(world, dt, turn) {
+  if (world.closed) return 0;
 
-    if (state.settledCount === PETAL_COUNT) {
-      state.cue = Math.min(1, state.cue + 1 / 60 / SESSION_SECONDS * 0 + 1 / 60 / 12);
-      if (state.cue >= 1) {
-        state.closed = true;
-        flags |= EVENT_CLOSED;
-      }
+  world.turn = turn;
+  world.ringAngle += (turn * TURN_SPEED * Math.PI / 180) * dt;
+  world.time += dt;
+
+  let events = 0;
+  for (const petal of world.petals) {
+    if (petal.settled) continue;
+    let delta = petal.notch - (petal.angle + world.ringAngle);
+    delta = Math.atan2(Math.sin(delta), Math.cos(delta));
+    if (Math.abs(delta) < SETTLE_TOLERANCE) {
+      petal.settled = true;
+      world.settledCount += 1;
+      events |= EVENT_SETTLED;
     }
-    return flags;
   }
 
-  /** The session's progress, 0 at the start, 1 at the end, for the light and sound fades. */
-  function progress() {
-    return Math.min(1, state.elapsed / SESSION_SECONDS);
+  if (world.time >= SESSION_SECONDS) {
+    world.closed = true;
+    events |= EVENT_CLOSED;
   }
 
-  return { state, step, progress };
+  return events;
+}
+
+export function stepCue(world, dt) {
+  if (!world.closed) return;
+  world.cueTime += dt;
 }

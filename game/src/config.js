@@ -10,37 +10,37 @@ export const STEP = 1 / 60;
 export const TURN_SPEED = 26;
 
 /** How far a petal may sit from its notch before it counts as settled. */
-export const SETTLE_TOLERANCE = 0.16;
+export const SETTLE_TOLERANCE = 0.055;
 
 /** How many petals the ring carries. */
 export const PETAL_COUNT = 12;
 
-/** One session's length in seconds: the light and sound fade across it. */
+/** How long a full session runs, in seconds, before the closing cue. */
 export const SESSION_SECONDS = 150;
 
-/** The closing breathing cue's length in seconds. */
+/** How long the closing breathing cue lasts, in seconds. */
 export const CUE_SECONDS = 12;
 
-/** Light level at the session's start and end, as a 0..1 multiplier on the palette. */
+/** Light level at the session's start and end: the scene dims from one to the other. */
 export const LIGHT_START = 1.0;
 export const LIGHT_END = 0.22;
 
-/** Sound level at the session's start and end, as a 0..1 multiplier on the pad. */
+/** Sound level at the session's start and end: the pad quiets from one to the other. */
 export const VOLUME_START = 0.5;
-export const VOLUME_END = 0.04;
+export const VOLUME_END = 0.06;
 
 /** The palette: a calm low-contrast set that stays readable as it darkens. */
 export const PALETTE = {
   backdrop: '#10131a',
-  field: '#1b2230',
-  ring: '#3d4a63',
-  petal: '#8fa3c8',
-  petalSettled: '#c9d8f0',
-  notch: '#5b6b8c',
-  text: '#dfe7f5',
-  textDim: '#8b98ad',
-  cue: '#a8c4e8',
+  field: '#1b2130',
+  ring: '#3c4a63',
+  petal: '#8fa8c8',
+  petalSettled: '#c9b8a0',
+  notch: '#2a3550',
+  text: '#dfe6f2',
+  textDim: '#8b97ab',
+  cue: '#a9c4dd',
 };
 
-/** The one font the app uses, drawn from the platform so no font file is fetched. */
-export const FONT = '16px "Segoe UI", system-ui, sans-serif';
+/** The one font the renderer uses, in the system's own stack. */
+export const FONT = '16px system-ui, -apple-system, "Segoe UI", sans-serif';
