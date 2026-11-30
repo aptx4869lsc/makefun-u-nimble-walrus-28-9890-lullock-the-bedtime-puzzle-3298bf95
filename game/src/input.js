@@ -10,27 +10,62 @@ const RIGHT = new Set(['ArrowRight', 'KeyD']);
 const CONFIRM = new Set(['Space', 'Enter']);
 const PAUSE = new Set(['KeyP', 'Escape']);
 
+function onKeyDown(event) {
+  if (event.repeat) return;
+  if (CONFIRM.has(event.code)) event.preventDefault();
+  if (LEFT.has(event.code)) return 'left';
+  if (RIGHT.has(event.code)) return 'right';
+  if (CONFIRM.has(event.code)) return 'confirm';
+  if (PAUSE.has(event.code)) return 'pause';
+  return null;
+}
+
 export function createInput(target) {
-  const state = { steering: 0, actions: 0 };
+  const held = { left: false, right: false };
+  const queued = { confirm: false, pause: false };
 
-  function onKeyDown(event) {
-    if (LEFT.has(event.code)) state.steering = -1;
-    else if (RIGHT.has(event.code)) state.steering = 1;
-    if (CONFIRM.has(event.code)) state.actions |= ACTION_CONFIRM;
-    if (PAUSE.has(event.code)) state.actions |= ACTION_PAUSE;
+  function keydown(event) {
+    const kind = onKeyDown(event);
+    if (kind === 'left') held.left = true;
+    else if (kind === 'right') held.right = true;
+    else if (kind === 'confirm') queued.confirm = true;
+    else if (kind === 'pause') queued.pause = true;
   }
 
-  function onKeyUp(event) {
-    if (LEFT.has(event.code) || RIGHT.has(event.code)) state.steering = 0;
+  function keyup(event) {
+    if (LEFT.has(event.code)) held.left = false;
+    else if (RIGHT.has(event.code)) held.right = false;
   }
+
+  function pointerTurn(event) {
+    // Dragging left or right steers the ring, for players who would rather not reach for keys.
+    if (event.type === 'pointerdown') held.left = false;
+    if (event.type === 'pointermove' && event.buttons) {
+      const dx = event.movementX;
+      if (dx < -2) held.left = true;
+      else if (dx > 2) held.right = true;
+    }
+  }
+
+  target.addEventListener('keydown', keydown);
+  target.addEventListener('keyup', keyup);
+  target.addEventListener('pointerdown', pointerTurn);
+  target.addEventListener('pointermove', pointerTurn);
 
   function takeActions() {
-    const actions = state.actions;
-    state.actions = 0;
+    const actions = 0;
+    if (queued.confirm) actions |= ACTION_CONFIRM;
+    if (queued.pause) actions |= ACTION_PAUSE;
+    queued.confirm = false;
+    queued.pause = false;
     return actions;
   }
 
-  target.addEventListener('keydown', onKeyDown);
-  target.addEventListener('keyup', onKeyUp);
-  return { state, takeActions };
+  function turn() {
+    if (held.left && !held.right) return -1;
+    if (held.right && !held.left) return 1;
+    return 0;
+  }
+
+  return { takeActions, turn };
 }

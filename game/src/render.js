@@ -2,7 +2,7 @@
 // is scaled to fit the window and centred, the margin filled with the backdrop colour. Flat
 // shapes and canvas text. The scene dims as the session goes: the light falls from LIGHT_START to
 // LIGHT_END, and the closing cue draws a slow expanding ring the player breathes with.
-import { FIELD, FONT, LIGHT_END, LIGHT_START, PALETTE } from './config.js';
+import { CUE_SECONDS, FIELD, FONT, LIGHT_END, LIGHT_START, PALETTE } from './config.js';
 
 export const SCREEN_TITLE = 'title';
 export const SCREEN_PLAY = 'play';
@@ -16,80 +16,119 @@ export function createRenderer(canvas) {
   let scale = 1;
 
   function resize() {
-    const ratio = Math.min(canvas.width / FIELD.width, canvas.height / FIELD.height);
-    scale = ratio;
+    const dpr = window.devicePixelRatio || 1;
+    canvas.width = Math.round(window.innerWidth * dpr);
+    canvas.height = Math.round(window.innerHeight * dpr);
+    scale = Math.min(canvas.width / FIELD.width, canvas.height / FIELD.height);
   }
 
-  function drawScene(world, screen, light) {
-    ctx.setTransform(scale, 0, 0, scale, 0, 0);
+  function applyLight(light) {
+    // Dim the whole scene by drawing a translucent backdrop over it: no sudden jump, just a slow
+    // fall from LIGHT_START to LIGHT_END as the session goes.
     ctx.fillStyle = PALETTE.backdrop;
-    ctx.fillRect(0, 0, FIELD.width, FIELD.height);
+    ctx.globalAlpha = 1 - light;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.globalAlpha = 1;
+  }
+
+  function drawRing(state) {
     const cx = FIELD.width / 2;
     const cy = FIELD.height / 2;
-    for (const petal of world.state.petals) {
-      const angle = world.state.ring + petal.angle;
-      const x = cx + Math.cos(angle) * RING_RADIUS;
-      const y = cy + Math.sin(angle) * RING_RADIUS;
-      ctx.beginPath();
-      ctx.arc(x, y, 18, 0, Math.PI * 2);
-      ctx.fillStyle = petal.settled ? PALETTE.petalSettled : PALETTE.petal;
-      ctx.fill();
-    }
-    ctx.beginPath();
-    ctx.arc(cx, cy, RING_RADIUS, 0, Math.PI * 2);
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.scale(scale, scale);
+    ctx.translate(-cx, -cy);
+
+    // The ring the player turns.
     ctx.strokeStyle = PALETTE.ring;
     ctx.lineWidth = 2;
+    ctx.globalAlpha = 0.5;
+    ctx.beginPath();
+    ctx.arc(cx, cy, RING_RADIUS, 0, Math.PI * 2);
     ctx.stroke();
-    ctx.fillStyle = PALETTE.text;
-    ctx.font = FONT;
-    ctx.textAlign = 'center';
-    ctx.fillText(`${world.state.settledCount} / ${world.state.petals.length}`, cx, cy);
+    ctx.globalAlpha = 1;
+
+    // The petals round the ring, and the notches they settle into.
+    for (const petal of state.petals) {
+      const angle = (petal.angle + state.ringAngle / 360) * Math.PI * 2;
+      const px = cx + Math.cos(angle) * RING_RADIUS;
+      const py = cy + Math.sin(angle) * RING_RADIUS;
+      ctx.fillStyle = petal.settled ? PALETTE.petalSettled : PALETTE.petal;
+      ctx.globalAlpha = petal.settled ? 0.9 : 0.55;
+      ctx.beginPath();
+      ctx.arc(px, py, 14, 0, Math.PI * 2);
+      ctx.fill();
+
+      const notchAngle = petal.angle * Math.PI * 2;
+      const nx = cx + Math.cos(notchAngle) * RING_RADIUS;
+      const ny = cy + Math.sin(notchAngle) * RING_RADIUS;
+      ctx.strokeStyle = PALETTE.notch;
+      ctx.lineWidth = 3;
+      ctx.globalAlpha = 0.8;
+      ctx.beginPath();
+      ctx.arc(nx, ny, 18, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+    ctx.restore();
   }
 
-  function drawBreath(phase) {
+  function drawWords(lines, light) {
+    ctx.save();
+    ctx.scale(scale, scale);
+    ctx.font = FONT;
+    ctx.textAlign = 'center';
+    ctx.fillStyle = PALETTE.text;
+    ctx.globalAlpha = light;
+    let y = FIELD.height / 2 - lines.length * 22;
+    for (const line of lines) {
+      ctx.fillText(line, FIELD.width / 2, y);
+      y += 34;
+    }
+    ctx.restore();
+    ctx.globalAlpha = 1;
+  }
+
+  function drawCue(state) {
+    // The closing breathing cue: a ring that expands and contracts, paced to slow breaths.
+    const progress = Math.min(1, state.cueTime / CUE_SECONDS);
+    const wave = 0.5 - 0.5 * Math.cos(progress * Math.PI * 2);
+    const radius = RING_RADIUS * (0.7 + 0.3 * wave);
     const cx = FIELD.width / 2;
     const cy = FIELD.height / 2;
-    const radius = 60 + 120 * (0.5 + 0.5 * Math.sin(phase * Math.PI * 2));
+    ctx.save();
+    ctx.scale(scale, scale);
+    ctx.strokeStyle = PALETTE.cue;
+    ctx.lineWidth = 3;
+    ctx.globalAlpha = 0.4 + 0.4 * wave;
     ctx.beginPath();
     ctx.arc(cx, cy, radius, 0, Math.PI * 2);
-    ctx.strokeStyle = PALETTE.breath;
-    ctx.lineWidth = 3;
     ctx.stroke();
+    ctx.restore();
+    ctx.globalAlpha = 1;
   }
 
-  function drawTitle() {
-    ctx.fillStyle = PALETTE.text;
-    ctx.font = '40px system-ui, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillText('Lullock', FIELD.width / 2, FIELD.height / 2 - 20);
-    ctx.font = FONT;
-    ctx.fillStyle = PALETTE.textDim;
-    ctx.fillText('press space to begin', FIELD.width / 2, FIELD.height / 2 + 24);
-  }
+  function paint(state, light) {
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = PALETTE.backdrop;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-  function drawPaused() {
-    ctx.fillStyle = PALETTE.text;
-    ctx.font = FONT;
-    ctx.textAlign = 'center';
-    ctx.fillText('paused', FIELD.width / 2, FIELD.height / 2);
-  }
+    drawRing(state);
 
-  function drawClosed() {
-    ctx.fillStyle = PALETTE.text;
-    ctx.font = FONT;
-    ctx.textAlign = 'center';
-    ctx.fillText('breathe slowly. goodnight.', FIELD.width / 2, FIELD.height / 2 + 120);
-  }
-
-  function paint(world, screen, light, breathPhase) {
-    drawScene(world, screen, light);
-    if (screen === SCREEN_TITLE) drawTitle();
-    if (screen === SCREEN_PAUSED) drawPaused();
-    if (screen === SCREEN_CLOSED) {
-      drawBreath(breathPhase);
-      drawClosed();
+    if (state.screen === SCREEN_TITLE) {
+      drawWords(['Lullock', 'turn the ring, settle the petals, wind down'], light);
+    } else if (state.screen === SCREEN_PLAY) {
+      drawWords([`${state.settledCount} of ${state.petals.length} settled`], light);
+    } else if (state.screen === SCREEN_PAUSED) {
+      drawWords(['paused'], light);
+    } else if (state.screen === SCREEN_CLOSED) {
+      drawCue(state);
+      drawWords(['breathe'], light);
     }
+
+    applyLight(light);
   }
 
-  return { resize, paint };
+  return { paint, resize };
 }

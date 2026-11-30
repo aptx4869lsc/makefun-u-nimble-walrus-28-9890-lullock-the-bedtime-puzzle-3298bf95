@@ -10,43 +10,47 @@ const PLAY_SECONDS = 90;
 const END_SECONDS = 150;
 
 /** Turn the ring toward the nearest unsettled petal, so the autopilot settles them one by one. */
-function autopilot(world) {
-  let best = null;
-  let bestDelta = Infinity;
-  for (const petal of world.state.petals) {
+function autopilotTurn(state) {
+  let nearest = null;
+  let nearestDistance = Infinity;
+  for (const petal of state.petals) {
     if (petal.settled) continue;
-    const delta = Math.abs(petal.notch - (world.state.ring + petal.angle));
-    if (delta < bestDelta) {
-      bestDelta = delta;
-      best = petal;
+    const drift = ((state.ringAngle / 360 - petal.angle) % 1 + 1) % 1;
+    const distance = Math.min(drift, 1 - drift);
+    if (distance < nearestDistance) {
+      nearestDistance = distance;
+      nearest = petal;
     }
   }
-  if (!best) {
-    world.setSteering(0);
-    return;
-  }
-  const target = best.notch - best.angle;
-  let delta = target - world.state.ring;
-  delta = ((delta + Math.PI) % (Math.PI * 2)) - Math.PI;
-  world.setSteering(delta > 0 ? 1 : -1);
+  if (!nearest) return 0;
+  const drift = ((state.ringAngle / 360 - nearest.angle) % 1 + 1) % 1;
+  return drift > 0.5 ? -1 : 1;
 }
 
-/** Run the world forward for seconds, then hand back the state for painting. */
-function run(seconds, seed) {
-  const random = (await import('./random.js')).createRandom(seed);
-  const world = (await import('./world.js')).createWorld(random);
+/** Run a fresh world forward for seconds, then hand back its state. */
+function runScene(seed, seconds, screen) {
+  const random = createRandom(seed);
+  const world = createWorld(random);
+  world.state.screen = screen;
   const steps = Math.round(seconds / STEP);
-  for (let index = 0; index < steps; index += 1) {
-    autopilot(world);
-    world.step(STEP);
+  for (let i = 0; i < steps; i += 1) {
+    world.step(STEP, screen === SCREEN_PLAY ? autopilotTurn(world.state) : 0);
   }
-  return world;
+  return world.state;
 }
 
-/** Stage one named screenshot scene; returns the world and screen to paint. */
-export async function stageShot(name, seed) {
-  if (name === 'start') return { world: await run(START_SECONDS, seed), screen: SCREEN_TITLE };
-  if (name === 'play') return { world: await run(PLAY_SECONDS, seed), screen: SCREEN_PLAY };
-  if (name === 'end') return { world: await run(END_SECONDS, seed), screen: SCREEN_CLOSED };
-  throw new Error('unknown shot scene: ' + name);
+/** Build the state for one screenshot scene: start, play or the closed cue. */
+export function stageShot(kind, seed) {
+  if (kind === 'start') return runScene(seed, START_SECONDS, SCREEN_TITLE);
+  if (kind === 'play') return runScene(seed, PLAY_SECONDS, SCREEN_PLAY);
+  if (kind === 'end') {
+    const state = runScene(seed, END_SECONDS, SCREEN_PLAY);
+    state.screen = SCREEN_CLOSED;
+    state.cueTime = 6;
+    return state;
+  }
+  return runScene(seed, START_SECONDS, SCREEN_TITLE);
 }
+
+import { createRandom } from './random.js';
+import { createWorld } from './world.js';

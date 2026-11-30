@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 const root = resolve(fileURLToPath(new URL('./game', import.meta.url)));
 const args = process.argv.slice(2);
 const portIndex = args.indexOf('--port');
-const port = portIndex >= 0 ? Number(args[portIndex + 1]) : 8080;
+const port = Number(portIndex >= 0 ? args[portIndex + 1] : 8080);
 
 const types = {
   '.html': 'text/html; charset=utf-8',
@@ -26,20 +26,18 @@ const types = {
 };
 
 createServer((request, response) => {
-  const path = normalize(decodeURIComponent(new URL(request.url || '/', 'http://localhost').pathname));
-  const file = resolve(root, '.' + path);
+  const path = normalize(decodeURIComponent(new URL(request.url ?? '/', 'http://localhost').pathname));
+  const file = resolve(root, `.${path}`);
   if (!file.startsWith(root + sep) && file !== root) {
-    response.writeHead(403).end();
+    response.writeHead(403).end('forbidden');
     return;
   }
   try {
-    const info = statSync(file);
-    if (!info.isFile()) throw new Error('not a file');
-    response.writeHead(200, { 'content-type': types[extname(file)] || 'application/octet-stream' });
+    const stats = statSync(file);
+    if (!stats.isFile()) throw new Error('not a file');
+    response.writeHead(200, { 'content-type': types[extname(file).toLowerCase()] ?? 'application/octet-stream' });
     createReadStream(file).pipe(response);
-  } catch (err) {
-    response.writeHead(404).end();
+  } catch {
+    response.writeHead(404).end('not found');
   }
-}).listen(port, () => {
-  console.log(`Lullock served at http://localhost:${port}`);
-});
+}).listen(port, () => console.log(`Lullock served at http://localhost:${port}`));

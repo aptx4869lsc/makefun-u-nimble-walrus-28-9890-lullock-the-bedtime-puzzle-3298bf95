@@ -10,56 +10,64 @@ export const EVENT_CLOSED = 2;
 export function createWorld(random) {
   const petals = [];
   for (let index = 0; index < PETAL_COUNT; index += 1) {
-    petals.push({
-      angle: (index / PETAL_COUNT) * Math.PI * 2,
-      notch: (index / PETAL_COUNT) * Math.PI * 2 + (random() - 0.5) * 0.9,
-      settled: false,
-    });
+    // Each petal starts a little way round from its notch, so the player has something to settle.
+    const offset = 0.35 + random() * 0.5;
+    petals.push({ index, angle: offset, settled: false });
   }
 
   const state = {
-    ring: 0,
-    steering: 0,
-    elapsed: 0,
+    screen: 'title',
+    ringAngle: 0,
+    turn: 0,
+    time: 0,
+    cueTime: 0,
     settledCount: 0,
-    closed: false,
-    breath: 0,
+    cueDone: false,
     petals,
   };
 
-  /** Advance one fixed step; returns EVENT_* flags for what happened this step. */
-  function step(dt) {
-    if (state.closed) {
-      state.breath += dt / 24;
-      return 0;
-    }
-    state.elapsed += dt;
-    state.ring += state.steering * TURN_SPEED * dt * Math.PI / 180;
-    let flags = 0;
+  function step(dt, turn) {
+    if (state.screen !== 'play') return 0;
+    state.turn = turn;
+    state.ringAngle += turn * TURN_SPEED * dt;
+    state.time += dt;
+
+    let events = 0;
     for (const petal of petals) {
       if (petal.settled) continue;
-      let delta = petal.notch - (state.ring + petal.angle);
-      delta = ((delta + Math.PI) % (Math.PI * 2)) - Math.PI;
-      if (Math.abs(delta) < SETTLE_TOLERANCE) {
+      // A petal settles when the ring has turned it round to its notch.
+      const drift = (state.ringAngle / 360 - petal.angle) % 1;
+      const near = drift < 0 ? drift + 1 : drift;
+      if (near < SETTLE_TOLERANCE || near > 1 - SETTLE_TOLERANCE) {
         petal.settled = true;
         state.settledCount += 1;
-        flags |= EVENT_SETTLED;
+        events |= EVENT_SETTLED;
       }
     }
-    if (state.settledCount === petals.length || state.elapsed >= SESSION_SECONDS) {
-      state.closed = true;
-      flags |= EVENT_CLOSED;
+
+    if (state.time >= SESSION_SECONDS) {
+      state.screen = 'closed';
+      state.cueTime = 0;
+      events |= EVENT_CLOSED;
     }
-    return flags;
+    return events;
   }
 
-  function setSteering(direction) {
-    state.steering = direction;
+  function startCue() {
+    state.screen = 'closed';
+    state.cueTime = 0;
   }
 
-  function progress() {
-    return Math.min(1, state.elapsed / SESSION_SECONDS);
+  function reset() {
+    state.screen = 'title';
+    state.ringAngle = 0;
+    state.turn = 0;
+    state.time = 0;
+    state.cueTime = 0;
+    state.settledCount = 0;
+    state.cueDone = false;
+    for (const petal of petals) petal.settled = false;
   }
 
-  return { state, step, setSteering, progress };
+  return { state, step, startCue, reset };
 }
