@@ -13,108 +13,108 @@ const RING_RADIUS = 220;
 
 export function createRenderer(canvas) {
   const ctx = canvas.getContext('2d');
+  let scale = 1;
+  let offsetX = 0;
+  let offsetY = 0;
 
-  function scale() {
-    const sx = window.innerWidth / FIELD.width;
-    const sy = window.innerHeight / FIELD.height;
-    const s = Math.min(sx, sy);
-    return { s, ox: (window.innerWidth - FIELD.width * s) / 2, oy: (window.innerHeight - FIELD.height * s) / 2 };
+  function resize() {
+    const ratio = Math.min(window.innerWidth / FIELD.width, window.innerHeight / FIELD.height);
+    scale = ratio;
+    offsetX = (window.innerWidth - FIELD.width * ratio) / 2;
+    offsetY = (window.innerHeight - FIELD.height * ratio) / 2;
+    canvas.width = window.innerWidth;
+    canvas.height = window.innerHeight;
   }
 
-  function clear() {
-    const { s, ox, oy } = scale();
+  window.addEventListener('resize', resize);
+  resize();
+
+  /** Paint the whole frame for a screen. */
+  function paint(screen, world, cuePhase) {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.fillStyle = PALETTE.backdrop;
     ctx.fillRect(0, 0, canvas.width, canvas.height);
-    ctx.setTransform(s, 0, 0, s, ox, oy);
+
+    ctx.setTransform(scale, 0, 0, scale, offsetX, offsetY);
+    ctx.fillStyle = PALETTE.field;
+    ctx.fillRect(0, 0, FIELD.width, FIELD.height);
+
+    if (screen === SCREEN_TITLE) paintTitle();
+    else if (screen === SCREEN_PLAY) paintPlay(world);
+    else if (screen === SCREEN_PAUSED) { paintPlay(world); paintPaused(); }
+    else if (screen === SCREEN_CLOSED) paintClosed(cuePhase);
   }
 
-  function drawTitle() {
+  function paintTitle() {
     ctx.fillStyle = PALETTE.text;
-    ctx.font = `48px ${FONT.slice(3)}`;
+    ctx.font = `${FONT.title}px ${FONT.family}`;
     ctx.textAlign = 'center';
-    ctx.fillText('Lullock', FIELD.width / 2, FIELD.height / 2 - 40);
+    ctx.fillText('Lullock', FIELD.width / 2, FIELD.height / 2 - 20);
     ctx.fillStyle = PALETTE.textDim;
-    ctx.font = FONT;
-    ctx.fillText('turn the ring, settle the petals, breathe out', FIELD.width / 2, FIELD.height / 2 + 20);
-    ctx.fillText('press Space to begin', FIELD.width / 2, FIELD.height / 2 + 60);
+    ctx.font = `${FONT.hint}px ${FONT.family}`;
+    ctx.fillText('a slow puzzle to wind down to', FIELD.width / 2, FIELD.height / 2 + 24);
+    ctx.fillText('press space to begin', FIELD.width / 2, FIELD.height / 2 + 56);
   }
 
-  function drawPlay(world, light) {
+  function paintPlay(world) {
+    const light = LIGHT_START + (LIGHT_END - LIGHT_START) * world.progress();
     const cx = FIELD.width / 2;
     const cy = FIELD.height / 2;
-    ctx.globalAlpha = 0.4 + light * 0.6;
-    ctx.fillStyle = PALETTE.field;
-    ctx.beginPath();
-    ctx.arc(cx, cy, RING_RADIUS + 90, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.globalAlpha = 1;
 
+    ctx.save();
+    ctx.globalAlpha = light;
     ctx.strokeStyle = PALETTE.ring;
     ctx.lineWidth = 6;
     ctx.beginPath();
     ctx.arc(cx, cy, RING_RADIUS, 0, Math.PI * 2);
     ctx.stroke();
 
-    for (const petal of world.petals) {
-      const angle = petal.angle + world.ringAngle;
+    for (let index = 0; index < world.petals.length; index += 1) {
+      const petal = world.petals[index];
+      const angle = world.ring + petal.angle;
       const px = cx + Math.cos(angle) * RING_RADIUS;
       const py = cy + Math.sin(angle) * RING_RADIUS;
       ctx.fillStyle = petal.settled ? PALETTE.petalSettled : PALETTE.petal;
       ctx.beginPath();
       ctx.arc(px, py, 14, 0, Math.PI * 2);
       ctx.fill();
-      const nx = cx + Math.cos(petal.notch) * RING_RADIUS;
-      const ny = cy + Math.sin(petal.notch) * RING_RADIUS;
+
+      const tx = cx + Math.cos(petal.target) * RING_RADIUS;
+      const ty = cy + Math.sin(petal.target) * RING_RADIUS;
       ctx.strokeStyle = PALETTE.notch;
       ctx.lineWidth = 3;
       ctx.beginPath();
-      ctx.moveTo(nx - 6, ny);
-      ctx.lineTo(nx + 6, ny);
+      ctx.arc(tx, ty, 10, 0, Math.PI * 2);
       ctx.stroke();
     }
-
-    ctx.fillStyle = PALETTE.textDim;
-    ctx.font = FONT;
-    ctx.textAlign = 'center';
-    ctx.fillText(`${world.settledCount} of ${world.petals.length} settled`, cx, cy);
+    ctx.restore();
   }
 
-  function drawCue(world) {
-    const cx = FIELD.width / 2;
-    const cy = FIELD.height / 2;
-    const t = Math.min(1, world.cueTime / CUE_SECONDS);
-    const radius = 60 + t * 160;
-    ctx.strokeStyle = PALETTE.cue;
-    ctx.lineWidth = 4;
-    ctx.globalAlpha = 0.8 - t * 0.5;
-    ctx.beginPath();
-    ctx.arc(cx, cy, radius, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.globalAlpha = 1;
-    ctx.fillStyle = PALETTE.cue;
-    ctx.font = FONT;
-    ctx.textAlign = 'center';
-    ctx.fillText('breathe in, breathe out', cx, cy + 220);
-  }
-
-  function drawPaused() {
+  function paintPaused() {
+    ctx.fillStyle = 'rgba(16,19,26,0.6)';
+    ctx.fillRect(0, 0, FIELD.width, FIELD.height);
     ctx.fillStyle = PALETTE.text;
-    ctx.font = `32px ${FONT.slice(3)}`;
+    ctx.font = `${FONT.title}px ${FONT.family}`;
     ctx.textAlign = 'center';
     ctx.fillText('paused', FIELD.width / 2, FIELD.height / 2);
   }
 
-  return {
-    draw(screen, world, light) {
-      clear();
-      if (screen === SCREEN_TITLE) drawTitle();
-      else if (screen === SCREEN_PLAY) drawPlay(world, light);
-      else if (screen === SCREEN_PAUSED) drawPaused();
-      else if (screen === SCREEN_CLOSED) {
-        drawPlay(world, LIGHT_END);
-        drawCue(world);
-      }
-    },
-  };
+  function paintClosed(cuePhase) {
+    const cx = FIELD.width / 2;
+    const cy = FIELD.height / 2;
+    const radius = 60 + cuePhase * 160;
+    ctx.strokeStyle = PALETTE.cue;
+    ctx.lineWidth = 4;
+    ctx.globalAlpha = 0.8;
+    ctx.beginPath();
+    ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = PALETTE.text;
+    ctx.font = `${FONT.hint}px ${FONT.family}`;
+    ctx.textAlign = 'center';
+    ctx.fillText('breathe out', cx, cy + 4);
+  }
+
+  return { paint, resize };
 }

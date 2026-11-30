@@ -10,8 +10,8 @@ const here = fileURLToPath(new URL('.', import.meta.url));
 const outDir = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
 
 // 先把 game/ 与 screenshots/ 整体复制过去，再写 dossier.json。
-const gameDir = resolve(here, 'game');
-const shotsDir = resolve(here, 'screenshots');
+const gameDir = join(here, 'game');
+const shotsDir = join(here, 'screenshots');
 
 mkdirSync(outDir, { recursive: true });
 cpSync(gameDir, join(outDir, 'game'), { recursive: true });
@@ -28,19 +28,5 @@ const dossier = buildDossier(outDir, {
 
 writeFileSync(join(outDir, 'dossier.json'), dossier);
 
-// 输出目录的字节数，方便本地核对上限。
-let total = 0;
-for (const name of ['game', 'screenshots']) {
-  const dir = join(outDir, name);
-  if (!existsSync(dir)) continue;
-  const walk = (d: string) => {
-    for (const entry of readdirSync(d)) {
-      const p = join(d, entry);
-      const st = statSync(p);
-      if (st.isDirectory()) walk(p);
-      else total += st.size;
-    }
-  };
-  walk(dir);
-}
-console.log(`dossier written: ${join(outDir, 'dossier.json')} (${Buffer.byteLength(dossier)} bytes); game+screenshots ${total} bytes`);
+// 输出目录的绝对路径，便于本地确认。
+console.log(resolve(outDir));

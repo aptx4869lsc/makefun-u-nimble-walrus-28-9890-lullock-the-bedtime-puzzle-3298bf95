@@ -13,16 +13,24 @@ export function createAudio() {
   function ensure() {
     if (context) return;
     const Ctx = window.AudioContext || window.webkitAudioContext;
-    if (!Ctx) return;
     context = new Ctx();
     master = context.createGain();
     master.gain.value = 0;
     master.connect(context.destination);
+  }
 
+  /** Start the pad: two detuned sines through a low-pass filter, very quiet. */
+  function startPad() {
+    ensure();
+    if (pad) return;
     pad = context.createGain();
-    pad.gain.value = 0.35;
-    pad.connect(master);
-    for (const freq of [110, 165, 220]) {
+    pad.gain.value = VOLUME_START;
+    const filter = context.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.value = 620;
+    pad.connect(filter);
+    filter.connect(master);
+    for (const freq of [110, 110.6, 165, 220]) {
       const osc = context.createOscillator();
       osc.type = 'sine';
       osc.frequency.value = freq;
@@ -32,29 +40,35 @@ export function createAudio() {
       gain.connect(pad);
       osc.start();
     }
+  }
 
-    breath = context.createOscillator();
-    breath.type = 'sine';
-    breath.frequency.value = 220;
-    const breathGain = context.createGain();
-    breathGain.gain.value = 0;
-    breath.connect(breathGain);
-    breathGain.connect(master);
-    breath.start();
+  /** The master volume for a session progress and cue phase. */
+  function setVolume(progress, cuePhase) {
+    if (!master) return;
+    const faded = VOLUME_START + (VOLUME_END - VOLUME_START) * progress;
+    const cueGain = cuePhase > 0 ? 0.04 * Math.sin(cuePhase * Math.PI) : 0;
+    master.gain.value = Math.max(0, faded + cueGain);
   }
 
   return {
-    unlock() {
+    startPad,
+    setVolume,
+    /** A short soft tone when a petal settles. */
+    chime() {
       ensure();
-      if (context && context.state === 'suspended') context.resume();
+      const osc = context.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.value = 660;
+      const gain = context.createGain();
+      gain.gain.value = 0.05;
+      osc.connect(gain);
+      gain.connect(master);
+      osc.start();
+      osc.stop(context.currentTime + 0.4);
     },
-    setVolume(v) {
-      if (!master) return;
-      master.gain.setTargetAtTime(v, context.currentTime, 0.4);
-    },
-    setBreath(amount) {
-      if (!breath) return;
-      breath.frequency.setTargetAtTime(180 + amount * 80, context.currentTime, 0.3);
+    resume() {
+      ensure();
+      if (context.state === 'suspended') context.resume();
     },
   };
 }

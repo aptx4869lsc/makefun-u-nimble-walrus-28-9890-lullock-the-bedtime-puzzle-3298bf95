@@ -11,75 +11,72 @@ import { ACTION_CONFIRM, ACTION_PAUSE, createInput } from './input.js';
 import { createRenderer, SCREEN_CLOSED, SCREEN_PAUSED, SCREEN_PLAY, SCREEN_TITLE } from './render.js';
 import { stageShot } from './shots.js';
 import { createRandom } from './random.js';
-import { createWorld, stepCue, stepWorld } from './world.js';
-
-const params = new URLSearchParams(window.location.search);
-const seed = Number(params.get('seed') ?? '1') || 1;
-const shot = params.get('shot');
+import { createWorld, EVENT_CLOSED, EVENT_SETTLED } from './world.js';
 
 const canvas = document.getElementById('game');
 const renderer = createRenderer(canvas);
-const audio = createAudio();
 const input = createInput(window);
-const world = createWorld(createRandom(seed));
+const audio = createAudio();
+
+const params = new URLSearchParams(window.location.search);
+const seed = Number(params.get('seed') ?? 1);
+const shot = params.get('shot');
 
 let screen = SCREEN_TITLE;
-let light = LIGHT_START;
-let volume = VOLUME_START;
-let last = performance.now();
+let world = null;
+let cuePhase = 0;
 let accumulator = 0;
+let lastTime = 0;
 
-function lightAt(t) {
-  const k = Math.min(1, t / SESSION_SECONDS);
-  return LIGHT_START + (LIGHT_END - LIGHT_START) * k;
+function startSession() {
+  const random = createRandom(seed);
+  world = createWorld(random);
+  screen = SCREEN_PLAY;
+  audio.startPad();
+  audio.resume();
 }
 
-function volumeAt(t) {
-  const k = Math.min(1, t / SESSION_SECONDS);
-  return VOLUME_START + (VOLUME_END - VOLUME_START) * k;
-}
+function loop(time) {
+  if (!lastTime) lastTime = time;
+  const delta = Math.min(0.25, (time - lastTime) / 1000);
+  lastTime = time;
+  accumulator += delta;
 
-function frame(now) {
-  const dt = Math.min(0.25, (now - last) / 1000);
-  last = now;
-
-  if (shot) {
-    const target = stageShot(world, shot);
-    renderer.draw(target, world, target === SCREEN_TITLE ? LIGHT_START : lightAt(world.time));
-    if (!window.__shotReady) window.__shotReady = true;
-  } else {
-    accumulator += dt;
-    while (accumulator >= STEP) {
-      accumulator -= STEP;
-      if (screen === SCREEN_PLAY) {
-        const events = stepWorld(world, STEP, input.state.turn);
-        if (events & 1) {}
-        if (events & 2) {
-          screen = SCREEN_CLOSED;
-          audio.setVolume(VOLUME_END);
-        }
-        light = lightAt(world.time);
-        volume = volumeAt(world.time);
-        audio.setVolume(volume);
-      }
-    }
-
-    const actions = input.takeActions();
-    if (actions & ACTION_CONFIRM) {
-      if (screen === SCREEN_TITLE || screen === SCREEN_CLOSED) {
-        screen = SCREEN_PLAY;
-        audio.unlock();
-      }
-    }
-    if (actions & ACTION_PAUSE && screen === SCREEN_PLAY) screen = SCREEN_PAUSED;
-    else if (actions & ACTION_PAUSE && screen === SCREEN_PAUSED) screen = SCREEN_PLAY;
-
-    if (screen === SCREEN_CLOSED) stepCue(world, dt);
-
-    renderer.draw(screen, world, light);
+  while (accumulator >= STEP) {
+    stepOnce();
+    accumulator -= STEP;
   }
 
-  requestAnimationFrame(frame);
+  renderer.paint(screen, world, cuePhase);
+  requestAnimationFrame(loop);
 }
 
-requestAnimationFrame(frame);
+function stepOnce() {
+  const actions = input.takeActions();
+  if (screen === SCREEN_TITLE && actions & ACTION_CONFIRM) startSession();
+  if (screen === SCREEN_PLAY && actions & ACTION_PAUSE) screen = SCREEN_PAUSED;
+  else if (screen === SCREEN_PAUSED && actions & ACTION_CONFIRM) screen = SCREEN_PLAY;
+
+  if (screen === SCREEN_PLAY && world) {
+    const events = world.step(input.direction());
+    if (events & EVENT_SETTLED) audio.chime();
+    if (events & EVENT_CLOSED) {
+      screen = SCREEN_CLOSED;
+    }
+    audio.setVolume(world.progress(), 0);
+  } else if (screen === SCREEN_CLOSED) {
+    cuePhase += STEP / (SESSION_SECONDS * 0 + 12);
+    if (cuePhase >= 1) cuePhase = 1;
+  }
+}
+
+if (shot) {
+  const scene = stageShot(shot, seed);
+  screen = scene.screen;
+  world = scene.world;
+  renderer.paint(screen, world, 0);
+  renderer.paint(screen, world, 0);
+  window.__shotReady = true;
+} else {
+  requestAnimationFrame(loop);
+}

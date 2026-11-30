@@ -11,33 +11,37 @@ const CONFIRM = new Set(['Space', 'Enter']);
 const PAUSE = new Set(['KeyP', 'Escape']);
 
 export function createInput(target) {
-  const state = { turn: 0, actions: 0 };
+  const held = { left: false, right: false };
+  const queued = { confirm: false, pause: false };
 
-  const onKeyDown = (event) => {
-    if (LEFT.has(event.code)) state.turn = -1;
-    else if (RIGHT.has(event.code)) state.turn = 1;
-    if (CONFIRM.has(event.code)) state.actions |= ACTION_CONFIRM;
-    if (PAUSE.has(event.code)) state.actions |= ACTION_PAUSE;
-    if (event.code.startsWith('Arrow') || event.code === 'Space') event.preventDefault();
-  };
+  function onKeyDown(event) {
+    if (LEFT.has(event.code)) held.left = true;
+    else if (RIGHT.has(event.code)) held.right = true;
+    else if (CONFIRM.has(event.code)) queued.confirm = true;
+    else if (PAUSE.has(event.code)) queued.pause = true;
+  }
 
-  const onKeyUp = (event) => {
-    if (LEFT.has(event.code) || RIGHT.has(event.code)) state.turn = 0;
-  };
+  function onKeyUp(event) {
+    if (LEFT.has(event.code)) held.left = false;
+    else if (RIGHT.has(event.code)) held.right = false;
+  }
 
   target.addEventListener('keydown', onKeyDown);
   target.addEventListener('keyup', onKeyUp);
 
   return {
-    state,
-    takeActions() {
-      const actions = state.actions;
-      state.actions = 0;
-      return actions;
+    /** The held steering direction: -1 left, 1 right, 0 none. */
+    direction() {
+      if (held.left && !held.right) return -1;
+      if (held.right && !held.left) return 1;
+      return 0;
     },
-    dispose() {
-      target.removeEventListener('keydown', onKeyDown);
-      target.removeEventListener('keyup', onKeyUp);
+    /** Take the queued one-shot actions, clearing them as they are read. */
+    takeActions() {
+      const actions = (queued.confirm ? ACTION_CONFIRM : 0) | (queued.pause ? ACTION_PAUSE : 0);
+      queued.confirm = false;
+      queued.pause = false;
+      return actions;
     },
   };
 }
