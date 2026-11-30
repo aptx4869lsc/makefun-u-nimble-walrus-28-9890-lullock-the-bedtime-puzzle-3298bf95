@@ -10,46 +10,37 @@ const PLAY_SECONDS = 90;
 const END_SECONDS = 150;
 
 /** Turn the ring toward the nearest unsettled petal, so the autopilot settles them one by one. */
-function autopilotTurn(state) {
-  let nearest = null;
-  let nearestDistance = Infinity;
-  for (const petal of state.petals) {
+function autopilotDirection(world) {
+  let best = 0;
+  let bestDistance = Infinity;
+  for (let index = 0; index < 12; index += 1) {
+    const petal = world.state.petals[index];
     if (petal.settled) continue;
-    const drift = ((state.ringAngle / 360 - petal.angle) % 1 + 1) % 1;
-    const distance = Math.min(drift, 1 - drift);
-    if (distance < nearestDistance) {
-      nearestDistance = distance;
-      nearest = petal;
+    const distance = Math.abs(petal.offset);
+    if (distance < bestDistance) {
+      bestDistance = distance;
+      best = petal.offset > 0 ? -1 : 1;
     }
   }
-  if (!nearest) return 0;
-  const drift = ((state.ringAngle / 360 - nearest.angle) % 1 + 1) % 1;
-  return drift > 0.5 ? -1 : 1;
+  return best;
 }
 
-/** Run a fresh world forward for seconds, then hand back its state. */
-function runScene(seed, seconds, screen) {
+/**
+ * Stage one screenshot scene.
+ * @param {string} which 'start', 'play' or 'end'
+ * @param {number} seed the world's seed
+ * @returns {{screen: string, world: object, light: number}}
+ */
+export function stageShot(which, seed) {
   const random = createRandom(seed);
   const world = createWorld(random);
-  world.state.screen = screen;
-  const steps = Math.round(seconds / STEP);
-  for (let i = 0; i < steps; i += 1) {
-    world.step(STEP, screen === SCREEN_PLAY ? autopilotTurn(world.state) : 0);
+  const seconds = which === 'start' ? START_SECONDS : which === 'play' ? PLAY_SECONDS : END_SECONDS;
+  for (let step = 0; step < seconds / STEP; step += 1) {
+    world.step(autopilotDirection(world));
   }
-  return world.state;
-}
-
-/** Build the state for one screenshot scene: start, play or the closed cue. */
-export function stageShot(kind, seed) {
-  if (kind === 'start') return runScene(seed, START_SECONDS, SCREEN_TITLE);
-  if (kind === 'play') return runScene(seed, PLAY_SECONDS, SCREEN_PLAY);
-  if (kind === 'end') {
-    const state = runScene(seed, END_SECONDS, SCREEN_PLAY);
-    state.screen = SCREEN_CLOSED;
-    state.cueTime = 6;
-    return state;
-  }
-  return runScene(seed, START_SECONDS, SCREEN_TITLE);
+  const light = which === 'start' ? 1 : which === 'play' ? 0.55 : 0.22;
+  const screen = which === 'start' ? SCREEN_TITLE : which === 'play' ? SCREEN_PLAY : SCREEN_CLOSED;
+  return { screen, world, light };
 }
 
 import { createRandom } from './random.js';

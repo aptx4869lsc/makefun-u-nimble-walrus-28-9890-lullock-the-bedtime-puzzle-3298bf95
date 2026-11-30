@@ -10,87 +10,100 @@ import { createAudio } from './audio.js';
 import { ACTION_CONFIRM, ACTION_PAUSE, createInput } from './input.js';
 import { createRenderer, SCREEN_CLOSED, SCREEN_PAUSED, SCREEN_PLAY, SCREEN_TITLE } from './render.js';
 import { stageShot } from './shots.js';
+import { createRandom } from './random.js';
 import { createWorld } from './world.js';
 
 const canvas = document.getElementById('game');
 const status = document.getElementById('status');
 const renderer = createRenderer(canvas);
 const audio = createAudio();
-const input = createInput(window);
 
-const params = new URLSearchParams(window.location.search);
-const seed = Number(params.get('seed') || 1);
-const shot = params.get('shot');
-
-let world = createWorld(createRandom(seed));
-let last = performance.now();
+let screen = SCREEN_TITLE;
+let world = null;
+let lastTime = 0;
 let accumulator = 0;
 
-function lightFor(state) {
-  const progress = Math.max(0, Math.min(1, state.time / SESSION_SECONDS));
+function readQuery(name) {
+  const params = new URLSearchParams(window.location.search);
+  return params.get(name);
+}
+
+function announce(value) {
+  status.textContent = value;
+}
+
+function startSession() {
+  const seed = Number(readQuery('seed') || 1);
+  world = createWorld(createRandom(seed));
+  screen = SCREEN_PLAY;
+  audio.start();
+  announce('the session begins: turn the ring with the arrow keys');
+}
+
+function handleAction(action) {
+  if (screen === SCREEN_TITLE && action === ACTION_CONFIRM) {
+    startSession();
+  } else if (screen === SCREEN_PLAY && action === ACTION_PAUSE) {
+    screen = SCREEN_PAUSED;
+    announce('paused');
+  } else if (screen === SCREEN_PAUSED && action === ACTION_CONFIRM) {
+    screen = SCREEN_PLAY;
+    announce('the session continues');
+  } else if (screen === SCREEN_CLOSED && action === ACTION_CONFIRM) {
+    screen = SCREEN_TITLE;
+    world = null;
+    announce('press space to begin again');
+  }
+}
+
+const input = createInput(handleAction);
+
+function lightLevel() {
+  if (!world) return LIGHT_START;
+  const progress = world.progress();
   return LIGHT_START + (LIGHT_END - LIGHT_START) * progress;
 }
 
-function announce(text) {
-  status.textContent = text;
-}
-
-function handleActions(state, actions) {
-  if (actions & ACTION_CONFIRM) {
-    if (state.screen === SCREEN_TITLE) {
-      state.screen = SCREEN_PLAY;
-      audio.resume();
-    } else if (state.screen === SCREEN_CLOSED) {
-      world.reset();
-    }
-  }
-  if (actions & ACTION_PAUSE && state.screen === SCREEN_PLAY) {
-    state.screen = SCREEN_PAUSED;
-  } else if (actions & ACTION_PAUSE && state.screen === SCREEN_PAUSED) {
-    state.screen = SCREEN_PLAY;
-  }
-}
-
-function frame(now) {
-  const dt = Math.min(0.25, (now - last) / 1000);
-  last = now;
-  accumulator += dt;
-
-  const state = world.state;
-  const actions = input.takeActions();
-  handleActions(state, actions);
-
-  if (state.screen === SCREEN_PLAY) {
-    let steps = 0;
-    while (accumulator >= STEP && steps < 5) {
-      const events = world.step(STEP, input.turn());
-      if (events & 0x02) {
-        state.screen = SCREEN_CLOSED;
-        state.cueTime = 0;
-      }
-      accumulator -= STEP;
-      steps += 1;
-    }
-    audio.setSession(state.time / SESSION_SECONDS);
-  } else if (state.screen === SCREEN_CLOSED) {
-    state.cueTime += dt;
-    audio.setCue(Math.min(1, state.cueTime / 24));
-    if (state.cueTime > 24) audio.fadeOut();
-  }
-
-  renderer.paint(state, lightFor(state));
-  announce(`${state.screen}: ${state.settledCount} of ${state.petals.length} petals settled`);
+function frame(time) {
   requestAnimationFrame(frame);
+  const seconds = Math.min(0.25, (time - lastTime) / 1000 || 0);
+  lastTime = time;
+
+  if (screen === SCREEN_PLAY && world) {
+    accumulator += seconds;
+    let events = 0;
+    while (accumulator >= STEP) {
+      accumulator -= STEP;
+      events |= world.step(input.direction());
+    }
+    input.takeActions();
+    audio.update(world.progress(), world.state.cue);
+    if (events & 2) {
+      screen = SCREEN_CLOSED;
+      audio.close();
+      announce('the session closes: breathe out, goodnight');
+    }
+  } else {
+    input.takeActions();
+  }
+
+  renderer.paint(screen, world || { state: { rotation: 0, cue: 0, petals: [] } }, lightLevel());
 }
 
-if (shot) {
-  // A screenshot scene: stage it, paint it twice so the canvas is complete, and signal readiness.
-  const state = stageShot(shot, seed);
-  renderer.paint(state, lightFor(state));
-  renderer.paint(state, lightFor(state));
-  window.__shotReady = true;
-} else {
+function shotMode() {
+  const which = readQuery('shot');
+  if (!which) return false;
+  const seed = Number(readQuery('seed') || 1);
+  const scene = stageShot(which, seed);
   renderer.resize();
-  window.addEventListener('resize', renderer.resize);
+  renderer.paint(scene.screen, scene.world, scene.light);
+  renderer.paint(scene.screen, scene.world, scene.light);
+  window.__shotReady = true;
+  return true;
+}
+
+renderer.resize();
+window.addEventListener('resize', () => renderer.resize());
+if (!shotMode()) {
   requestAnimationFrame(frame);
 }

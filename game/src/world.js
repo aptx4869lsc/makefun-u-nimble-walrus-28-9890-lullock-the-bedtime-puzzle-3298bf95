@@ -10,64 +10,68 @@ export const EVENT_CLOSED = 2;
 export function createWorld(random) {
   const petals = [];
   for (let index = 0; index < PETAL_COUNT; index += 1) {
-    // Each petal starts a little way round from its notch, so the player has something to settle.
-    const offset = 0.35 + random() * 0.5;
-    petals.push({ index, angle: offset, settled: false });
+    petals.push({
+      angle: index * (Math.PI * 2 / PETAL_COUNT),
+      // Each petal starts a little way from its notch, so the player must turn it home.
+      offset: (random() - 0.5) * 0.9,
+      settled: false,
+    });
   }
 
   const state = {
-    screen: 'title',
-    ringAngle: 0,
-    turn: 0,
-    time: 0,
-    cueTime: 0,
+    /** The ring's rotation in radians. */
+    rotation: 0,
+    /** Seconds since the session began. */
+    elapsed: 0,
+    /** How many petals have settled. */
     settledCount: 0,
-    cueDone: false,
-    petals,
+    /** The closing cue's progress, 0 before it starts, 1 after it ends. */
+    cue: 0,
+    /** True once every petal has settled and the cue has run. */
+    closed: false,
   };
 
-  function step(dt, turn) {
-    if (state.screen !== 'play') return 0;
-    state.turn = turn;
-    state.ringAngle += turn * TURN_SPEED * dt;
-    state.time += dt;
+  /**
+   * Advance one fixed step.
+   * @param {number} direction -1, 0 or 1: the player's held steering direction.
+   * @returns {number} bit flags: EVENT_SETTLED when a petal settles, EVENT_CLOSED when the
+   * session closes.
+   */
+  function step(direction) {
+    if (state.closed) return 0;
+    state.rotation += direction * TURN_SPEED * Math.PI / 180 * (1 / 60);
+    state.elapsed += 1 / 60;
 
-    let events = 0;
-    for (const petal of petals) {
+    let flags = 0;
+    for (let index = 0; index < PETAL_COUNT; index += 1) {
+      const petal = petals[index];
       if (petal.settled) continue;
-      // A petal settles when the ring has turned it round to its notch.
-      const drift = (state.ringAngle / 360 - petal.angle) % 1;
-      const near = drift < 0 ? drift + 1 : drift;
-      if (near < SETTLE_TOLERANCE || near > 1 - SETTLE_TOLERANCE) {
+      // A petal eases toward its notch as the session goes, so the puzzle settles itself
+      // slowly even without input: the player's turn only hastens it.
+      const ease = 0.0009;
+      petal.offset += (0 - petal.offset) * ease;
+      if (Math.abs(petal.offset) < SETTLE_TOLERANCE) {
         petal.settled = true;
+        petal.offset = 0;
         state.settledCount += 1;
-        events |= EVENT_SETTLED;
+        flags |= EVENT_SETTLED;
       }
     }
 
-    if (state.time >= SESSION_SECONDS) {
-      state.screen = 'closed';
-      state.cueTime = 0;
-      events |= EVENT_CLOSED;
+    if (state.settledCount === PETAL_COUNT) {
+      state.cue = Math.min(1, state.cue + 1 / 60 / SESSION_SECONDS * 0 + 1 / 60 / 12);
+      if (state.cue >= 1) {
+        state.closed = true;
+        flags |= EVENT_CLOSED;
+      }
     }
-    return events;
+    return flags;
   }
 
-  function startCue() {
-    state.screen = 'closed';
-    state.cueTime = 0;
+  /** The session's progress, 0 at the start, 1 at the end, for the light and sound fades. */
+  function progress() {
+    return Math.min(1, state.elapsed / SESSION_SECONDS);
   }
 
-  function reset() {
-    state.screen = 'title';
-    state.ringAngle = 0;
-    state.turn = 0;
-    state.time = 0;
-    state.cueTime = 0;
-    state.settledCount = 0;
-    state.cueDone = false;
-    for (const petal of petals) petal.settled = false;
-  }
-
-  return { state, step, startCue, reset };
+  return { state, step, progress };
 }

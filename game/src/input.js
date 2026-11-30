@@ -10,62 +10,47 @@ const RIGHT = new Set(['ArrowRight', 'KeyD']);
 const CONFIRM = new Set(['Space', 'Enter']);
 const PAUSE = new Set(['KeyP', 'Escape']);
 
-function onKeyDown(event) {
-  if (event.repeat) return;
-  if (CONFIRM.has(event.code)) event.preventDefault();
-  if (LEFT.has(event.code)) return 'left';
-  if (RIGHT.has(event.code)) return 'right';
-  if (CONFIRM.has(event.code)) return 'confirm';
-  if (PAUSE.has(event.code)) return 'pause';
-  return null;
-}
-
-export function createInput(target) {
+/**
+ * Create an input reader bound to one canvas. `onAction` is called once per queued press.
+ * @param {(action: number) => void} onAction
+ */
+export function createInput(onAction) {
   const held = { left: false, right: false };
-  const queued = { confirm: false, pause: false };
+  const queue = [];
 
-  function keydown(event) {
-    const kind = onKeyDown(event);
-    if (kind === 'left') held.left = true;
-    else if (kind === 'right') held.right = true;
-    else if (kind === 'confirm') queued.confirm = true;
-    else if (kind === 'pause') queued.pause = true;
+  function onKeyDown(event) {
+    if (LEFT.has(event.code)) held.left = true;
+    else if (RIGHT.has(event.code)) held.right = true;
+    else if (CONFIRM.has(event.code)) queue.push(ACTION_CONFIRM);
+    else if (PAUSE.has(event.code)) queue.push(ACTION_PAUSE);
+    if (held.left || held.right || queue.length) event.preventDefault();
   }
 
-  function keyup(event) {
+  function onKeyUp(event) {
     if (LEFT.has(event.code)) held.left = false;
     else if (RIGHT.has(event.code)) held.right = false;
   }
 
-  function pointerTurn(event) {
-    // Dragging left or right steers the ring, for players who would rather not reach for keys.
-    if (event.type === 'pointerdown') held.left = false;
-    if (event.type === 'pointermove' && event.buttons) {
-      const dx = event.movementX;
-      if (dx < -2) held.left = true;
-      else if (dx > 2) held.right = true;
-    }
+  function onPointer(event) {
+    // A pointer press confirms, so the game is mouse-playable as well as keyboard.
+    queue.push(ACTION_CONFIRM);
   }
 
-  target.addEventListener('keydown', keydown);
-  target.addEventListener('keyup', keyup);
-  target.addEventListener('pointerdown', pointerTurn);
-  target.addEventListener('pointermove', pointerTurn);
+  window.addEventListener('keydown', onKeyDown);
+  window.addEventListener('keyup', onKeyUp);
+  window.addEventListener('pointerdown', onPointer);
 
+  /** The current steering direction: -1 left, 1 right, 0 none. */
+  function direction() {
+    return (held.right ? 1 : 0) - (held.left ? 1 : 0);
+  }
+
+  /** Take the queued one-shot presses, oldest first. */
   function takeActions() {
-    const actions = 0;
-    if (queued.confirm) actions |= ACTION_CONFIRM;
-    if (queued.pause) actions |= ACTION_PAUSE;
-    queued.confirm = false;
-    queued.pause = false;
-    return actions;
+    const out = queue.slice();
+    queue.length = 0;
+    out.forEach(onAction);
   }
 
-  function turn() {
-    if (held.left && !held.right) return -1;
-    if (held.right && !held.left) return 1;
-    return 0;
-  }
-
-  return { takeActions, turn };
+  return { direction, takeActions };
 }
